@@ -45,6 +45,7 @@ body.use #design,body:not(.use) #use{display:none}
   body.use #use>section:first-child{order:1}
   body.use #view{order:2}
 }
+#kinds button{padding:8px 10px}
 #cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 #cal span{text-align:center;font-size:12px;color:#777}
 #cal button{padding:0;height:36px;border-color:#d5ded9;font-size:15px;color:#333;touch-action:manipulation;position:relative}
@@ -79,6 +80,7 @@ body.use #design,body:not(.use) #use{display:none}
   <section>
     <div class="row" style="justify-content:space-between"><button id="mPrev">◀ 前の月</button><b id="mLabel"></b><button id="mNext">次の月 ▶</button></div>
     <div class="row" id="kinds" style="margin-top:8px"></div>
+    <div id="entry">
     <div id="dayBox"><label>日にち</label><div id="cal"></div><label>項目</label><div class="row" id="cats"></div></div>
     <div id="fieldBox"><label>入れる欄</label><select id="field"></select></div>
     <p style="margin:8px 0 2px">今の欄の金額：<b id="now"></b></p>
@@ -86,8 +88,9 @@ body.use #design,body:not(.use) #use{display:none}
     <div id="expr"></div><div id="total"></div>
     <div id="keys"></div>
     <p class="row"><button class="main" id="plusIn">＋ 今の額に足す</button><button id="setIn">この額にする</button></p>
-    <p class="row"><button id="clearIn">欄を空にする</button><button id="undo">↩ 元に戻す</button><button id="seePaper">📄 紙を見る</button></p>
-    <p class="hint">レシートの金額は「320＋158＋1200」のように足して、合計を欄に入れられます。すぐ下の紙の欄を押しても選べます。</p>
+    <p class="row"><button id="clearIn">欄を空にする</button><button id="undo">↩ 元に戻す</button></p>
+    <p class="hint">レシートの金額は「320＋158＋1200」のように足して、合計を欄に入れられます。「家計簿」で紙の欄を押しても選べます。</p>
+    </div>
   </section>
   <section>
     <h2>🖨 印刷して残す</h2>
@@ -176,7 +179,7 @@ const $ = id => document.getElementById(id);
 const def = () => ({title:"家計簿", paper:"A5", pages:"both", month:"", items:["食費","日用品","交通費","娯楽","その他"], ids:["i0","i1","i2","i3","i4"],
   frame:"round", color:"#5b7a6a", punch:"none", side:"left", holeMode:"after", twoUp:false, lib:[], stamps:[]});
 let S = def(), paid = false, page = 0, sel = null;
-let mode = "design", REC = {}, useMonth = "", kind = "day", cur = {day:1, id:"", field:"inc"}, expr = "", hits = [], last = null;
+let mode = "design", REC = {}, useMonth = "", kind = "day", cur = {day:1, id:"", field:"inc"}, expr = "", hits = [], last = null, paperView = false;
 const imgs = {};
 
 /* ---- 内蔵スタンプ（自作の図形） ---- */
@@ -644,7 +647,11 @@ function useForm(){
   cur.day = Math.min(cur.day, M.days);
   if (!fieldList().some(f=>f[0]===cur.field)) cur.field = "inc";
   $("mLabel").textContent = M.label;
-  seg($("kinds"), [...(canDay?[["day","支出（日ごと）"]]:[]), ...(canSum?[["sum","収入・予算"]]:[])], kind, v => { kind = v; page = pageList().indexOf(v === "day" ? "daily" : "summary"); controls(); useForm(); render(); });
+  seg($("kinds"), [...(canDay?[["day","支出（日ごと）"]]:[]), ...(canSum?[["sum","収入・予算"]]:[]), ["paper","家計簿"]], paperView ? "paper" : kind, v => {
+    paperView = v === "paper";
+    if (!paperView){ kind = v; page = pageList().indexOf(v === "day" ? "daily" : "summary"); }
+    controls(); useForm(); render(); });
+  $("entry").hidden = paperView;
   $("dayBox").hidden = kind !== "day"; $("fieldBox").hidden = kind === "day";
   calendar(M);
   seg($("cats"), S.ids.map((id,i)=>[id,S.items[i]||"（名前なし）"]), cur.id, v => { cur.id = v; useForm(); render(); });
@@ -732,13 +739,13 @@ $("mPrev").onclick = () => moveMonth(-1); $("mNext").onclick = () => moveMonth(1
 $("cv").addEventListener("click", e => {
   if (mode !== "use") return;
   const [px,py] = mm(e), h = hits.find(h=>px>=h.x && px<=h.x+h.w && py>=h.y && py<=h.y+h.h); if (!h) return;
-  kind = h.kind; if (h.kind === "day"){ cur.day = h.day; cur.id = h.id; } else cur.field = h.field;
-  useForm(); render();
+  kind = h.kind; paperView = false; if (h.kind === "day"){ cur.day = h.day; cur.id = h.id; } else cur.field = h.field;
+  useForm(); render(); $("use").firstElementChild.scrollIntoView();
 });
 function setMode(m){
-  mode = m; sel = null; expr = ""; document.body.classList.toggle("use", m === "use");
+  mode = m; sel = null; expr = ""; paperView = false; document.body.classList.toggle("use", m === "use");
   $("tabUse").classList.toggle("on", m === "use"); $("tabDesign").classList.toggle("on", m === "design");
-  $("viewHint").textContent = m === "use" ? "欄を押すと、そこに入力できます。" : "スタンプは指やマウスで動かせます。";
+  $("viewHint").textContent = m === "use" ? "欄を押すと、そこの入力に移ります。" : "スタンプは指やマウスで動かせます。";
   if (m === "use"){
     const now = new Date(), today = now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
     if (!useMonth) useMonth = S.month || today;
@@ -751,7 +758,6 @@ function setMode(m){
 $("tabDesign").onclick = () => { if (mode !== "use") return; if (history.state === "use") history.back(); else setMode("design"); };
 $("tabUse").onclick = () => { if (mode === "use") return; history.pushState("use",""); setMode("use"); };
 addEventListener("popstate", e => { const m = e.state === "use" ? "use" : "design"; if (m !== mode){ setMode(m); scrollTo(0,0); } });
-$("seePaper").onclick = () => $("view").scrollIntoView({behavior:"smooth"});
 $("pdfUse").onclick = () => $("pdf").click();
 
 /* ---- 書き出し・読み込み ---- */
