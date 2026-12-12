@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>my家計簿（試作）</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Yu Gothic UI",sans-serif;background:#f4f1ec;color:#333;font-size:15px}
+header{background:#5b7a6a;color:#fff;padding:10px 14px;font-weight:bold}
+main{max-width:980px;margin:0 auto;padding:10px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:800px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#view{position:sticky;top:10px;align-self:start}}
+section{background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:10px}
+h2{font-size:15px;margin:0 0 8px}
+label{display:block;margin:6px 0 2px;font-size:13px;color:#555}
+select,input[type=text],input[type=month]{width:100%;padding:7px;font-size:15px;border:1px solid #bbb;border-radius:6px;background:#fff}
+input[type=range]{width:100%}
+button{font-size:14px;padding:8px 12px;border:1px solid #5b7a6a;border-radius:8px;background:#fff;color:#33503f;cursor:pointer}
+button.main{background:#5b7a6a;color:#fff}
+button.on{background:#dcebe2;font-weight:bold}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.item{display:flex;gap:4px;margin-bottom:4px}
+.item input{flex:1;min-width:0}
+.item button{padding:4px 9px}
+.hint{font-size:12px;color:#777;margin:6px 0 0}
+canvas{display:block;width:100%;height:auto;background:#fff;box-shadow:0 2px 10px #0003;touch-action:pan-y}
+.stamps{display:flex;gap:6px;flex-wrap:wrap}
+.stamps button{width:52px;height:52px;padding:4px}
+.stamps img{width:100%;height:100%;object-fit:contain}
+.stamps .wrap{display:flex;flex-direction:column;gap:2px}
+.stamps .wrap .mini{width:52px;height:auto;padding:2px;font-size:11px}
+#cut{position:fixed;inset:0;background:#000a;z-index:10;overflow:auto;padding:10px}
+#cut[hidden]{display:none}
+#cut section{max-width:640px;margin:0 auto}
+#cutCv{background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/20px 20px;touch-action:none;cursor:crosshair;max-height:62vh;width:auto;max-width:100%;margin:0 auto}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header span{margin-right:auto}
+header button{padding:5px 12px;border-color:#fff}
+body.use #design,body:not(.use) #use{display:none}
+@media(max-width:799px){body.use main>div:last-child{order:-1}}
+#expr{font-size:14px;color:#777;min-height:20px;text-align:right;word-break:break-all}
+#total{font-size:30px;font-weight:bold;text-align:right;border-bottom:2px solid #5b7a6a;margin-bottom:6px}
+#keys{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+#keys button{font-size:20px;padding:10px 0;touch-action:manipulation}
+#keys button.op{background:#eef4f0}
+#msg{z-index:20;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#333;color:#fff;padding:9px 14px;border-radius:8px;font-size:13px;display:none;max-width:92%}
+</style>
+<meta name="theme-color" content="#5b7a6a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+</head>
+<body>
+<header><span>🖌 my家計簿（試作）</span><button id="tabDesign" class="on">🎨 作る</button><button id="tabUse">✏ 記入する</button></header>
+<main>
+<div id="view">
+  <div class="row" id="pageTabs" style="margin-bottom:6px"></div>
+  <canvas id="cv"></canvas>
+  <p class="hint" id="viewHint">スタンプは指やマウスで動かせます。</p>
+</div>
+<div>
+<div id="use">
+  <section>
+    <div class="row" style="justify-content:space-between"><button id="mPrev">◀ 前の月</button><b id="mLabel"></b><button id="mNext">次の月 ▶</button></div>
+    <div class="row" id="kinds" style="margin-top:8px"></div>
+    <div id="dayBox"><label>日にち</label><select id="day"></select><label>項目</label><div class="row" id="cats"></div></div>
+    <div id="fieldBox"><label>入れる欄</label><select id="field"></select></div>
+    <p style="margin:8px 0 2px">今の欄の金額：<b id="now"></b></p>
+    <p class="hint" id="outNote"></p>
+    <div id="expr"></div><div id="total"></div>
+    <div id="keys"></div>
+    <p class="row"><button class="main" id="plusIn">＋ 今の額に足す</button><button id="setIn">この額にする</button></p>
+    <p class="row"><button id="clearIn">欄を空にする</button><button id="undo">↩ 元に戻す</button></p>
+    <p class="hint">レシートの金額は「320＋158＋1200」のように足して、合計を欄に入れられます。下の紙の欄を押しても選べます。</p>
+  </section>
+  <section>
+    <h2>🖨 印刷して残す</h2>
+    <p class="row"><button class="main" id="pdfUse">記入した家計簿をPDFにする</button></p>
+    <p class="hint">スマホの故障や入れ直しに備えて、下の「書き出し」か印刷で控えを残してください。</p>
+  </section>
+</div>
+<div id="design">
+  <section>
+    <h2>① 紙とページ</h2>
+    <label>紙の大きさ</label>
+    <select id="paper"><option value="A5">A5</option><option value="B6">B6</option><option value="B5">B5</option><option value="A4">A4</option></select>
+    <label>ページ</label>
+    <select id="pages"><option value="daily">日ごとの表</option><option value="summary">月のまとめ</option><option value="both">両面（表：日ごと／裏：まとめ）</option></select>
+    <label>題名</label><input type="text" id="title" maxlength="20">
+    <label>月（空にすると「　年　月」の書き込み式）</label><input type="month" id="month">
+  </section>
+  <section>
+    <h2>② 使う項目</h2>
+    <div id="items"></div>
+    <button id="addItem">＋ 項目を足す</button>
+    <p class="hint">登録した項目だけで表を作ります（12個まで）。</p>
+  </section>
+  <section>
+    <h2>③ 枠と色</h2>
+    <div class="row" id="frames"></div>
+    <label>色</label><div class="row" id="colors"></div>
+  </section>
+  <section>
+    <h2>④ スタンプ・イラスト</h2>
+    <div class="stamps" id="lib"></div>
+    <p><button id="addImg">📷 画像を読み込む</button><input type="file" id="file" accept="image/*" multiple hidden></p>
+    <div id="stampEdit" hidden>
+      <label>大きさ</label><input type="range" id="sSize" min="6" max="200">
+      <label>回転</label><input type="range" id="sRot" min="-180" max="180">
+      <label>濃さ</label><input type="range" id="sOp" min="10" max="100">
+      <div class="row"><label style="margin:0"><input type="checkbox" id="sBehind"> 表の後ろに置く</label><button id="sDel">🗑 このスタンプを消す</button></div>
+    </div>
+    <p class="hint">フリー素材は、サイトの利用条件（販売できるか）を確かめてください。画像はこの端末の中だけに保存します。背景が透明なPNGがきれいに重なります。</p>
+  </section>
+  <section>
+    <h2>⑤ 穴あけ（パンチ）</h2>
+    <label>穴の種類</label><select id="punch"></select>
+    <label>とじる側</label><select id="side"><option value="left">左</option><option value="top">上</option></select>
+    <label>用紙</label><select id="holeMode"><option value="after">印刷した後でパンチする（目印を印刷）</option><option value="pre">穴あき用紙に印刷する（目印なし）</option></select>
+    <p class="hint" id="punchHint"></p>
+  </section>
+  <section>
+    <h2>⑥ 保存</h2>
+    <div class="row"><input type="text" id="saveName" placeholder="デザインの名前" style="flex:1;width:auto;min-width:0"><button id="save">💾 保存</button></div>
+    <div id="saved"></div>
+    <p class="hint">作りかけは自動で残ります。保存は無料です。</p>
+  </section>
+  <section>
+    <h2>⑦ 印刷</h2>
+    <div class="row"><label style="margin:0"><input type="checkbox" id="paid"> 有料の見え方にする（お試し用・お金はかかりません）</label></div>
+    <label id="twoLabel"><input type="checkbox" id="twoUp"> <span id="twoText"></span></label>
+    <p class="row"><button class="main" id="pdf">🖨 印刷用PDFを作る</button><button id="test">📏 試し刷りのページ（無料）</button></p>
+    <p class="hint" id="printHint"></p>
+  </section>
+</div>
+  <section>
+    <h2>📦 ファイルで控える・別の端末へ移す</h2>
+    <p class="row"><button id="exp">⬇ 書き出し</button><button id="imp">⬆ 読み込み</button><input type="file" id="impFile" accept=".json,application/json" hidden></p>
+    <p class="hint">デザイン・スタンプ・記入した金額・保存したデザインを1つのファイルにします。パソコンで作ってスマホで使うときにも使います。</p>
+  </section>
+</div>
+</main>
+<div id="cut" hidden>
+  <section>
+    <h2>✂ イラストを切り分ける</h2>
+    <canvas id="cutCv"></canvas>
+    <p class="hint">赤い枠が切り分ける場所です。枠を押すと選ぶ／外す。うまく分かれない所は、指やマウスで四角く囲むと枠を足せます。</p>
+    <label>まとまりやすさ（左：細かく分ける／右：近くの絵をまとめる）</label><input type="range" id="cutGap" min="0" max="20" value="3">
+    <label><input type="checkbox" id="cutBg" checked> まわりの背景（白など）を透明にする</label>
+    <p class="row"><button class="main" id="cutAdd"></button><button id="cutWhole">分けずに1枚で入れる</button><button id="cutClose">やめる</button></p>
+  </section>
+</div>
+<div id="msg"></div>
+<script>
+"use strict";
+const PAPER = {A5:[148,210], B6:[128,182], B5:[182,257], A4:[210,297]};
+const FRAMES = [["simple","シンプル"],["double","二重線"],["round","角丸"],["dot","点線"],["tape","マスキングテープ"]];
+const COLORS = ["#333333","#5b7a6a","#2f5d8c","#b5546a","#a0703c","#6d5a9c"];
+const $ = id => document.getElementById(id);
+const def = () => ({title:"家計簿", paper:"A5", pages:"both", month:"", items:["食費","日用品","交通費","娯楽","その他"], ids:["i0","i1","i2","i3","i4"],
+  frame:"round", color:"#5b7a6a", punch:"none", side:"left", holeMode:"after", twoUp:false, lib:[], stamps:[]});
+let S = def(), paid = false, page = 0, sel = null;
+let mode = "design", REC = {}, useMonth = "", kind = "day", cur = {day:1, id:"", field:"inc"}, expr = "", hits = [], last = null;
+const imgs = {};
+
+/* ---- 内蔵スタンプ（自作の図形） ---- */
+function builtin(kind){
+  const c = document.createElement("canvas"); c.width = c.height = 300;
+  const g = c.getContext("2d"); g.translate(150,150);
+  const circ = (x,y,r,col) => { g.fillStyle = col; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); };
+  if (kind === "star") { g.fillStyle = "#f2b632"; g.beginPath();
+    for (let i=0;i<10;i++){ const r = i%2 ? 62 : 140, a = -Math.PI/2 + i*Math.PI/5; g.lineTo(r*Math.cos(a), r*Math.sin(a)); } g.fill(); }
+  if (kind === "heart") { g.fillStyle = "#e46b82"; g.beginPath(); g.moveTo(0,120);
+    g.bezierCurveTo(-190,-5,-110,-165,0,-62); g.bezierCurveTo(110,-165,190,-5,0,120); g.fill(); }
+  if (kind === "flower") { for (let i=0;i<5;i++){ const a = -Math.PI/2 + i*Math.PI*2/5; circ(72*Math.cos(a), 72*Math.sin(a), 58, "#ef9fb4"); } circ(0,0,45,"#f6cf4f"); }
+  if (kind === "cat") { g.fillStyle = "#8a7a6a"; g.beginPath(); g.moveTo(-125,-135); g.lineTo(-30,-80); g.lineTo(30,-80); g.lineTo(125,-135); g.lineTo(125,10); g.fill();
+    g.beginPath(); g.moveTo(-125,-135); g.lineTo(-125,10); g.lineTo(0,0); g.fill(); g.beginPath(); g.ellipse(0,15,128,108,0,0,7); g.fill();
+    circ(-48,0,15,"#222"); circ(48,0,15,"#222"); circ(0,38,11,"#e99"); }
+  return c.toDataURL("image/png");
+}
+const BUILTIN = ["star","heart","flower","cat"].map(k => ({id:"b_"+k, src:builtin(k)}));
+const allLib = () => BUILTIN.concat(S.lib);
+function loadImg(id){
+  if (imgs[id]) return imgs[id].p;
+  const it = allLib().find(l => l.id === id); if (!it) return Promise.resolve();
+  const im = new Image(); imgs[id] = {im, p:new Promise(r => { im.onload = r; im.onerror = r; })}; im.src = it.src; return imgs[id].p;
+}
+const loadAll = () => Promise.all(allLib().map(l => loadImg(l.id)));
+
+const newId = () => "k"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function fixIds(){ if (!Array.isArray(S.ids)) S.ids = []; S.ids.length = S.items.length; for (let i=0;i<S.items.length;i++) if (!S.ids[i]) S.ids[i] = "i"+i; }
+
+/* ---- 記入した金額 ---- */
+const rec = () => (mode === "use" && REC[useMonth]) || {};
+const num = v => typeof v === "number" ? v.toLocaleString("ja-JP") : "";
+const sum = list => list.some(v => typeof v === "number") ? list.reduce((t,v)=>t+(v||0),0) : undefined;
+const dayVal = (R,d,id) => R["d"+d+":"+id];
+const dailySum = (R,id) => sum(Array.from({length:31},(_,i)=>dayVal(R,i+1,id)));
+function money(g,v,x,y,w,size){ if (typeof v === "number") text(g,num(v),x+.6,y,w-1.4,size,"right",v<0?"#c0392b":"#14245c"); }
+const hit = (x,y,w,h,o) => hits.push({x,y,w,h,...o});
+
+/* ---- 穴 ---- */
+function punchOptions(){
+  const o = [["none","穴なし"],["p2","2穴（ファイル用・間隔8cm）"]];
+  const ll = {A5:20,B5:26,A4:30}[S.paper];
+  if (ll) o.push(["ll","ルーズリーフ "+ll+"穴"]);
+  if (S.paper === "A5") o.push(["s6","システム手帳 6穴（A5）"]);
+  return o;
+}
+function holeSpec(){
+  if (S.punch === "p2") return {list:[-40,40], inset:12, d:6, margin:18};
+  if (S.punch === "ll") { const n = {A5:20,B5:26,A4:30}[S.paper]; return {list:Array.from({length:n},(_,i)=>(i-(n-1)/2)*9.5), inset:6.8, d:5.5, margin:13}; }
+  if (S.punch === "s6") return {list:[-73,-54,-35,35,54,73], inset:6.5, d:5.5, margin:13};
+  return null;
+}
+/* そのページでとじる辺。裏面は反対側 */
+const bindEdge = p => S.side === "left" ? (p ? "right" : "left") : (p ? "bottom" : "top");
+
+/* ---- 描く（単位はmm） ---- */
+const pageList = () => S.pages === "both" ? ["daily","summary"] : [S.pages];
+function text(g, str, x, y, w, size, align, color, bold){
+  g.fillStyle = color; g.textAlign = align; g.textBaseline = "middle";
+  const f = s => g.font = (bold?"bold ":"") + s + "px 'Yu Gothic','Hiragino Sans',sans-serif";
+  f(size); const m = g.measureText(str).width;
+  if (m > w && m > 0) f(size * w / m);
+  g.fillText(str, align === "center" ? x + w/2 : align === "right" ? x + w : x, y);
+}
+function line(g,x1,y1,x2,y2,w,col){ g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x1,y1); g.lineTo(x2,y2); g.stroke(); }
+function rrect(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function tape(g,cx,cy,len,ang,col){
+  g.save(); g.translate(cx,cy); g.rotate(ang);
+  g.globalAlpha = .45; g.fillStyle = col; g.fillRect(-len/2,-3,len,6);
+  g.beginPath(); g.rect(-len/2,-3,len,6); g.clip(); g.globalAlpha = .6; g.strokeStyle = "#fff"; g.lineWidth = 1.2;
+  for (let x=-len/2-6; x<len/2+6; x+=3.5){ g.beginPath(); g.moveTo(x,3); g.lineTo(x+6,-3); g.stroke(); }
+  g.restore();
+}
+function frame(g,b){
+  const c = S.color; g.strokeStyle = c; g.lineWidth = .6;
+  const {x,y,w,h} = b;
+  if (S.frame === "simple") g.strokeRect(x,y,w,h);
+  if (S.frame === "double") { g.lineWidth = .9; g.strokeRect(x,y,w,h); g.lineWidth = .25; g.strokeRect(x+1.5,y+1.5,w-3,h-3); }
+  if (S.frame === "round") { g.lineWidth = .8; rrect(g,x,y,w,h,5); g.stroke(); }
+  if (S.frame === "dot") { g.lineWidth = 1; g.lineCap = "round"; g.setLineDash([0,2.2]); rrect(g,x,y,w,h,3); g.stroke(); g.setLineDash([]); g.lineCap = "butt"; }
+  if (S.frame === "tape") { g.lineWidth = .3; g.strokeRect(x,y,w,h);
+    tape(g,x+2.5,y+2.5,13,-Math.PI/4,c); tape(g,x+w-2.5,y+2.5,13,Math.PI/4,c); tape(g,x+2.5,y+h-2.5,13,Math.PI/4,c); tape(g,x+w-2.5,y+h-2.5,13,-Math.PI/4,c); }
+}
+function monthInfo(){
+  const month = mode === "use" ? useMonth : S.month;
+  if (!/^\d{4}-\d\d$/.test(month)) return {label:"　　　　年　　月", days:31, y:0, m:0};
+  const [y,m] = month.split("-").map(Number);
+  return {label:y+"年"+m+"月", days:new Date(y,m,0).getDate(), y, m};
+}
+const itemNames = () => S.items.length ? S.items : [""];
+function head(g,b){
+  const M = monthInfo(), y = b.y + 5.5, side = S.frame === "tape" ? 9 : 2; /* テープに文字が隠れないように */
+  text(g, S.title, b.x+side, y, b.w*.5, 5.6, "left", S.color, true);
+  text(g, M.label, b.x+b.w*.56, y, b.w*.44-side, 4, "right", "#333");
+}
+function grid(g,x,y,xs,rows,rh,tint){
+  const w = xs[xs.length-1] - x;
+  g.globalAlpha = .16; g.fillStyle = S.color; for (const i of tint) g.fillRect(x, y+i*rh, w, rh); g.globalAlpha = 1;
+  g.globalAlpha = .7;
+  for (let i=0;i<=rows;i++) line(g,x,y+i*rh,x+w,y+i*rh, i===0||i===1||i===rows ? .4 : .18, S.color);
+  for (const vx of xs) line(g,vx,y,vx,y+rows*rh, .22, S.color);
+  g.globalAlpha = 1;
+}
+function drawDaily(g,b){
+  head(g,b);
+  const M = monthInfo(), names = itemNames().concat("合計");
+  const x = b.x+1.5, y = b.y+10.5, w = b.w-3, h = b.h-12-(S.frame === "tape" ? 4 : 0), rows = M.days+2, rh = h/rows;
+  const dw = M.m ? 11 : 8, cw = (w-dw)/names.length;
+  const xs = [x, ...names.map((_,i)=>x+dw+i*cw), x+w];
+  grid(g,x,y,xs,rows,rh,[0,rows-1]);
+  const fs = Math.min(3.2, rh*.68);
+  text(g,"日",x,y+rh/2,dw,fs,"center","#222",true);
+  names.forEach((n,i)=>text(g,n,x+dw+i*cw+.5,y+rh/2,cw-1,fs,"center","#222",true));
+  for (let d=1; d<=M.days; d++){
+    const ty = y + d*rh + rh/2;
+    if (!M.m) text(g,String(d),x,ty,dw,fs,"center","#333");
+    else { const wd = new Date(M.y,M.m-1,d).getDay();
+      text(g,d+"("+"日月火水木金土"[wd]+")",x+.5,ty,dw-1,fs,"center",wd===0?"#c0392b":wd===6?"#2563a8":"#333"); }
+  }
+  text(g,"計",x,y+(rows-1)*rh+rh/2,dw,fs,"center","#222",true);
+  const R = rec(), ids = S.ids;
+  for (let d=1; d<=M.days; d++){
+    ids.forEach((id,i)=>{ money(g,dayVal(R,d,id),x+dw+i*cw,y+d*rh+rh/2,cw,fs); hit(x+dw+i*cw,y+d*rh,cw,rh,{kind:"day",day:d,id}); });
+    money(g,sum(ids.map(id=>dayVal(R,d,id))),x+dw+ids.length*cw,y+d*rh+rh/2,cw,fs);
+  }
+  const totals = ids.map(id=>dailySum(R,id));
+  totals.concat(sum(totals)).forEach((v,i)=>money(g,v,x+dw+i*cw,y+(rows-1)*rh+rh/2,cw,fs));
+}
+function drawSummary(g,b){
+  head(g,b);
+  const x = b.x+1.5, w = b.w-3; let y = b.y+11.5;
+  const names = itemNames(), rows = names.length+2;
+  const rh = Math.min(10, (b.h-13)*.62/rows);
+  /* 収入 */
+  const inc = ["収入","繰越","貯金"], iw = w/3;
+  grid(g,x,y,[x,x+iw,x+2*iw,x+w],2,rh,[0]);
+  inc.forEach((n,i)=>text(g,n,x+i*iw,y+rh/2,iw,3.4,"center","#222",true));
+  const R = rec();
+  ["inc","car","sav"].forEach((k,i)=>{ money(g,R[k],x+i*iw,y+rh*1.5,iw,3.8); hit(x+i*iw,y+rh,iw,rh,{kind:"sum",field:k}); });
+  y += 2*rh + 3;
+  const nw = w*.31, cw = (w-nw)/3;
+  grid(g,x,y,[x,x+nw,x+nw+cw,x+nw+2*cw,x+w],rows,rh,[0,rows-1]);
+  ["費目","予算","使った額","残り"].forEach((n,i)=>text(g,n,i?x+nw+(i-1)*cw:x,y+rh/2,i?cw:nw,3.4,"center","#222",true));
+  names.concat("合計").forEach((n,i)=>text(g,n,x+1.5,y+(i+1)*rh+rh/2,nw-3,3.4,"left","#222",i===names.length));
+  const table = S.ids.map(id => { const auto = pageList().includes("daily") ? dailySum(R,id) : undefined;
+    const b = R["b:"+id], u = auto !== undefined ? auto : R["u:"+id]; return {id, b, u, rest: typeof b === "number" ? b-(u||0) : undefined}; });
+  table.forEach((t,i)=>{ const ty = y+(i+1)*rh;
+    [t.b,t.u,t.rest].forEach((v,c)=>money(g,v,x+nw+c*cw,ty+rh/2,cw,3.6));
+    hit(x,ty,nw+cw,rh,{kind:"sum",field:"b:"+t.id}); hit(x+nw+cw,ty,cw,rh,{kind:"sum",field:"u:"+t.id}); });
+  ["b","u","rest"].forEach((k,c)=>money(g,sum(table.map(t=>t[k])),x+nw+c*cw,y+(rows-1)*rh+rh/2,cw,3.6));
+  y += rows*rh + 5;
+  const bottom = b.y+b.h-(S.frame === "tape" ? 7 : 2);
+  if (bottom-y > 8){
+    text(g,"メモ",x+1,y,w,3.4,"left",S.color,true);
+    g.globalAlpha = .5; for (let ly=y+7; ly<=bottom; ly+=7) line(g,x,ly,x+w,ly,.18,S.color); g.globalAlpha = 1;
+  }
+}
+function drawStamps(g,p,behind){
+  for (const s of S.stamps){
+    if (s.page !== p || !!s.behind !== behind) continue;
+    const e = imgs[s.img]; if (!e || !e.im.naturalWidth) continue;
+    const [W,H] = PAPER[S.paper], h = s.w * e.im.naturalHeight / e.im.naturalWidth;
+    g.save(); g.translate(s.x*W, s.y*H); g.rotate(s.rot*Math.PI/180); g.globalAlpha = s.op/100;
+    g.drawImage(e.im, -s.w/2, -h/2, s.w, h); g.restore();
+  }
+}
+function contentBox(p){
+  const [W,H] = PAPER[S.paper], b = {x:6,y:6,w:W-12,h:H-12}, hs = holeSpec();
+  if (hs){ const e = bindEdge(p), add = hs.margin-6;
+    if (e==="left"){ b.x+=add; b.w-=add; } if (e==="right") b.w-=add; if (e==="top"){ b.y+=add; b.h-=add; } if (e==="bottom") b.h-=add; }
+  return b;
+}
+function holeCenters(p){
+  const hs = holeSpec(); if (!hs) return [];
+  const [W,H] = PAPER[S.paper], e = bindEdge(p);
+  return hs.list.map(o => e==="left" ? [hs.inset,H/2+o] : e==="right" ? [W-hs.inset,H/2+o] : e==="top" ? [W/2+o,hs.inset] : [W/2+o,H-hs.inset]);
+}
+/* p＝何面目、g＝1mmが1になるように拡大した描き先 */
+function drawPage(g,p){
+  const [W,H] = PAPER[S.paper];
+  g.fillStyle = "#fff"; g.fillRect(0,0,W,H);
+  const b = contentBox(p);
+  drawStamps(g,p,true);
+  (pageList()[p] === "daily" ? drawDaily : drawSummary)(g,b);
+  frame(g,b);
+  drawStamps(g,p,false);
+  if (S.holeMode === "after" && p === 0){ /* 目印は表面だけ */
+    const d = holeSpec()?.d;
+    for (const [x,y] of holeCenters(p)){ g.strokeStyle = "#aaa"; g.lineWidth = .15; g.beginPath(); g.arc(x,y,d/2,0,7); g.stroke();
+      line(g,x-1,y,x+1,y,.15,"#aaa"); line(g,x,y-1,x,y+1,.15,"#aaa"); }
+  }
+}
+function watermark(g, strength){
+  const [W,H] = PAPER[S.paper];
+  g.save(); g.globalAlpha = strength || .22; g.translate(W/2,H/2); g.rotate(-Math.PI/6);
+  for (let y=-H; y<=H; y+=36) for (let x=-W; x<=W; x+=52) text(g,"見本",x,y,40,14,"center","#c00",true);
+  g.restore();
+}
+function render(){
+  const [W,H] = PAPER[S.paper], cv = $("cv"), k = paid ? 6 : mode === "use" ? 4.5 : 3.5; /* 無料の見本は粗め */
+  if (page >= pageList().length) page = 0;
+  cv.width = Math.round(W*k); cv.height = Math.round(H*k);
+  const g = cv.getContext("2d"); g.setTransform(k,0,0,k,0,0);
+  hits = []; drawPage(g,page);
+  if (mode === "use"){ /* 選んでいる欄に色を付ける */
+    for (const h of hits) if (kind === "day" ? h.kind === "day" && h.day === cur.day && h.id === cur.id : h.kind === "sum" && h.field === cur.field){
+      g.strokeStyle = "#1e88e5"; g.lineWidth = .7; g.strokeRect(h.x,h.y,h.w,h.h); }
+  }
+  /* 画面だけ：穴あき用紙の穴の場所と、選んでいるスタンプ */
+  if (S.holeMode === "pre") for (const [x,y] of holeCenters(page)){ g.fillStyle = "#bbb"; g.beginPath(); g.arc(x,y,holeSpec().d/2,0,7); g.fill(); }
+  const s = S.stamps[sel];
+  if (s && s.page === page){ g.save(); g.translate(s.x*W,s.y*H); g.rotate(s.rot*Math.PI/180); g.strokeStyle = "#1e88e5"; g.lineWidth = .4; g.setLineDash([1.5,1]);
+    const h = stampH(s); g.strokeRect(-s.w/2,-h/2,s.w,h); g.restore(); }
+  if (!paid) watermark(g, mode === "use" ? .08 : .22);
+}
+const stampH = s => { const e = imgs[s.img]; return e && e.im.naturalWidth ? s.w*e.im.naturalHeight/e.im.naturalWidth : s.w; };
+
+/* ---- 保存（IndexedDB） ---- */
+let dbp = null;
+function db(){ return dbp || (dbp = new Promise((ok,ng)=>{ const r = indexedDB.open("mykakeibo",1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => ng(r.error); })); }
+async function kv(key, val){
+  const d = await db();
+  return new Promise((ok,ng)=>{ const t = d.transaction("kv", val===undefined?"readonly":"readwrite"), st = t.objectStore("kv");
+    const r = val===undefined ? st.get(key) : st.put(val,key);
+    t.oncomplete = () => ok(r.result); t.onerror = () => ng(t.error); t.onabort = () => ng(t.error); });
+}
+let timer = 0;
+function keep(){ clearTimeout(timer); timer = setTimeout(()=>kv("current",S).catch(()=>say("自動保存できませんでした")),400); }
+function changed(){ render(); keep(); }
+function say(m){ const e = $("msg"); e.textContent = m; e.style.display = "block"; clearTimeout(e.t); e.t = setTimeout(()=>e.style.display="none",3500); }
+async function listSaved(){
+  const list = (await kv("saved").catch(()=>null)) || [];
+  $("saved").innerHTML = "";
+  list.forEach((d,i)=>{
+    const row = document.createElement("div"); row.className = "item";
+    const open = document.createElement("button"); open.textContent = "📂 " + d.name; open.style.flex = "1"; open.style.textAlign = "left";
+    open.onclick = async () => { const mine = S.lib; S = Object.assign(def(), {ids:[]}, structuredClone(d.data)); sel = null;
+      S.lib = S.lib.concat(mine.filter(a => !S.lib.some(b => b.id === a.id))); /* 読み込んだ絵は残す */ page = 0; await loadAll(); refresh(); keep(); say("開きました"); };
+    const del = document.createElement("button"); del.textContent = "削除";
+    del.onclick = async () => { if (!confirm("「"+d.name+"」を削除しますか？")) return; list.splice(i,1); await kv("saved",list); listSaved(); };
+    row.append(open,del); $("saved").append(row);
+  });
+}
+
+/* ---- 画面 ---- */
+function seg(box, list, cur, on){
+  box.innerHTML = "";
+  for (const [v,label,color] of list){
+    const b = document.createElement("button"); b.textContent = label; if (v===cur) b.classList.add("on");
+    if (color){ b.style.background = color; b.style.width = "36px"; b.style.height = "36px"; b.style.border = v===cur ? "3px solid #000" : "1px solid #ccc"; b.title = v; }
+    b.onclick = () => on(v); box.append(b);
+  }
+}
+function itemList(){
+  $("items").innerHTML = "";
+  S.items.forEach((n,i)=>{
+    const row = document.createElement("div"); row.className = "item";
+    const inp = document.createElement("input"); inp.type = "text"; inp.value = n; inp.maxLength = 8; inp.oninput = () => { S.items[i] = inp.value; changed(); };
+    const up = document.createElement("button"); up.textContent = "▲"; up.disabled = !i; up.onclick = () => { [S.items[i-1],S.items[i]] = [S.items[i],S.items[i-1]]; [S.ids[i-1],S.ids[i]] = [S.ids[i],S.ids[i-1]]; itemList(); changed(); };
+    const del = document.createElement("button"); del.textContent = "✕"; del.onclick = () => { const id = S.ids[i], used = Object.values(REC).some(R => Object.keys(R).some(k => k.endsWith(":"+id)));
+      if (used && !confirm("この項目には記入した金額があります。項目を消すと表に出なくなります。消しますか？")) return;
+      S.items.splice(i,1); S.ids.splice(i,1); itemList(); changed(); };
+    row.append(inp,up,del); $("items").append(row);
+  });
+  $("addItem").disabled = S.items.length >= 12;
+}
+function libList(){
+  $("lib").innerHTML = "";
+  for (const l of allLib()){
+    const b = document.createElement("button"), im = new Image(); im.src = l.src; im.alt = "スタンプ"; b.append(im);
+    b.onclick = async () => { await loadImg(l.id);
+      S.stamps.push({img:l.id, page, x:.8, y:.9, w:20, rot:0, op:100, behind:false}); sel = S.stamps.length-1; stampPanel(); changed(); };
+    if (l.id.startsWith("b_")) { $("lib").append(b); continue; }
+    const wrap = document.createElement("div"); wrap.className = "wrap";
+    const del = document.createElement("button"); del.className = "mini"; del.textContent = "✕消す";
+    del.onclick = () => { if (S.stamps.some(s=>s.img===l.id) && !confirm("紙に置いた分も消えます。消しますか？")) return;
+      S.lib = S.lib.filter(x=>x.id!==l.id); S.stamps = S.stamps.filter(x=>x.img!==l.id); delete imgs[l.id]; sel = null; libList(); stampPanel(); changed(); };
+    const cut = document.createElement("button"); cut.className = "mini"; cut.textContent = "✂分ける";
+    cut.onclick = async () => { await loadImg(l.id); openCut(toCanvas(imgs[l.id].im, 2400)); };
+    wrap.append(b,cut,del); $("lib").append(wrap);
+  }
+}
+function stampPanel(){
+  const s = S.stamps[sel]; $("stampEdit").hidden = !s; if (!s) return;
+  $("sSize").value = s.w; $("sRot").value = s.rot; $("sOp").value = s.op; $("sBehind").checked = s.behind;
+}
+function controls(){
+  const po = punchOptions(); if (!po.some(o=>o[0]===S.punch)) S.punch = "none";
+  $("punch").innerHTML = po.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join("");
+  if (S.punch === "ll" || S.punch === "s6") S.side = "left";
+  for (const k of ["paper","pages","title","month","punch","side","holeMode"]) $(k).value = S[k];
+  $("side").disabled = S.punch === "ll" || S.punch === "s6" || S.punch === "none";
+  $("holeMode").disabled = S.punch === "none";
+  $("punchHint").textContent = S.punch === "none" ? "" : "穴の位置は目安です。たくさん刷る前に「試し刷りのページ」で、お使いのパンチや用紙と合うか確かめてください。コンビニは基本的に用紙を持ち込めないので、後でパンチしてください。";
+  seg($("frames"), FRAMES, S.frame, v => { S.frame = v; controls(); changed(); });
+  seg($("colors"), COLORS.map(c=>[c,"",c]), S.color, v => { S.color = v; controls(); changed(); });
+  const two = S.paper === "A5" ? "A4の紙に2面並べる（コンビニ向け・切って使う）" : S.paper === "B6" ? "B5の紙に2面並べる（コンビニ向け・切って使う）" : "";
+  $("twoLabel").hidden = !two; $("twoText").textContent = two; $("twoUp").checked = S.twoUp;
+  seg($("pageTabs"), pageList().length > 1 ? [[0,"表（日ごと）"],[1,"裏（まとめ）"]] : [], page, v => { page = v; sel = null; stampPanel(); controls(); render(); });
+  $("pdf").textContent = paid ? "🖨 印刷用PDFを作る" : "🔒 印刷用PDFを作る（有料）";
+  let h = "印刷するときは、必ず「100%」または「実際のサイズ」を選んでください。";
+  if (S.pages === "both") h += "両面印刷は「" + (S.punch !== "none" && S.side === "top" ? "短辺とじ" : "長辺とじ") + "」を選びます。";
+  $("printHint").textContent = h;
+}
+function refresh(){ fixIds(); controls(); itemList(); libList(); stampPanel(); if (mode === "use") useForm(); render(); }
+
+for (const k of ["paper","pages","title","month","punch","side","holeMode"])
+  $(k).addEventListener("input", () => { S[k] = $(k).value; if (k !== "title" && k !== "month") controls(); changed(); });
+$("addItem").onclick = () => { S.items.push(""); S.ids.push(newId()); itemList(); changed(); $("items").lastChild.querySelector("input").focus(); };
+for (const [id,key] of [["sSize","w"],["sRot","rot"],["sOp","op"]]) $(id).oninput = () => { const s = S.stamps[sel]; if (s){ s[key] = +$(id).value; changed(); } };
+$("sBehind").onchange = () => { const s = S.stamps[sel]; if (s){ s.behind = $("sBehind").checked; changed(); } };
+$("sDel").onclick = () => { S.stamps.splice(sel,1); sel = null; stampPanel(); changed(); };
+$("paid").onchange = () => { paid = $("paid").checked; controls(); render(); };
+$("twoUp").onchange = () => { S.twoUp = $("twoUp").checked; keep(); };
+$("addImg").onclick = () => $("file").click();
+function toCanvas(im, max){
+  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, k = Math.min(1, max/Math.max(w,h));
+  const c = document.createElement("canvas"); c.width = Math.max(1,Math.round(w*k)); c.height = Math.max(1,Math.round(h*k));
+  c.getContext("2d", {willReadFrequently:true}).drawImage(im,0,0,c.width,c.height); return c;
+}
+function addToLib(canvas){ S.lib.push({id:"u_"+Date.now()+"_"+Math.random().toString(36).slice(2,7), src:canvas.toDataURL("image/png")}); }
+async function libChanged(m){ await loadAll(); libList(); keep(); say(m); }
+
+/* ---- 切り分け ---- */
+let cut = null;
+/* ふちからつながっている背景を調べる（絵の中の白は残る） */
+function findBg(d, w, h){
+  const bg = new Uint8Array(w*h), stack = new Int32Array(w*h); let n = 0;
+  const corners = [0, w-1, (h-1)*w, h*w-1].map(i=>i*4);
+  const solid = corners.filter(i=>d[i+3]>20);
+  const ref = solid.length ? [0,1,2].map(k=>solid.reduce((t,i)=>t+d[i+k],0)/solid.length) : null;
+  const isBg = i => { const j = i*4; return d[j+3] <= 20 || (ref && Math.abs(d[j]-ref[0])+Math.abs(d[j+1]-ref[1])+Math.abs(d[j+2]-ref[2]) < 40); };
+  const push = i => { if (!bg[i] && isBg(i)){ bg[i] = 1; stack[n++] = i; } };
+  for (let x=0;x<w;x++){ push(x); push((h-1)*w+x); }
+  for (let y=0;y<h;y++){ push(y*w); push(y*w+w-1); }
+  while (n){ const i = stack[--n], x = i%w; if (x) push(i-1); if (x<w-1) push(i+1); if (i>=w) push(i-w); if (i<w*(h-1)) push(i+w); }
+  for (let i=0;i<w*h;i++) if (d[i*4+3] <= 20) bg[i] = 1;
+  return bg;
+}
+/* 背景でない部分を、近いものどうしまとめて番号を付ける（小さく縮めた地図で調べる） */
+function findParts(){
+  const {w,h,bg} = cut, f = Math.max(1, Math.ceil(Math.max(w,h)/500)), sw = Math.ceil(w/f), sh = Math.ceil(h/f), r = +$("cutGap").value;
+  const fg = new Uint8Array(sw*sh), fat = new Uint8Array(sw*sh), lab = new Int32Array(sw*sh), stack = [];
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) if (!bg[y*w+x]) fg[(y/f|0)*sw+(x/f|0)] = 1;
+  for (let y=0;y<sh;y++) for (let x=0;x<sw;x++) if (fg[y*sw+x])
+    for (let yy=Math.max(0,y-r);yy<=Math.min(sh-1,y+r);yy++) fat.fill(1, yy*sw+Math.max(0,x-r), yy*sw+Math.min(sw-1,x+r)+1);
+  const boxes = []; let id = 0;
+  for (let s=0;s<sw*sh;s++){
+    if (!fat[s] || lab[s]) continue;
+    id++; lab[s] = id; stack.push(s);
+    let x1 = w, y1 = h, x2 = 0, y2 = 0, count = 0;
+    while (stack.length){
+      const i = stack.pop(), x = i%sw, y = i/sw|0;
+      if (fg[i]){ count++; x1 = Math.min(x1,x*f); y1 = Math.min(y1,y*f); x2 = Math.max(x2,Math.min(w,x*f+f)); y2 = Math.max(y2,Math.min(h,y*f+f)); }
+      for (const j of [x>0?i-1:-1, x<sw-1?i+1:-1, y>0?i-sw:-1, y<sh-1?i+sw:-1]) if (j>=0 && fat[j] && !lab[j]){ lab[j] = id; stack.push(j); }
+    }
+    if (count >= sw*sh*.0008) boxes.push({x:x1, y:y1, w:x2-x1, h:y2-y1, id, on:true});
+  }
+  boxes.sort((a,b)=>(a.y+a.h/2)-(b.y+b.h/2) || a.x-b.x);
+  Object.assign(cut, {boxes:boxes.slice(0,60), lab, f, sw});
+}
+function drawCut(temp){
+  const cv = $("cutCv"), g = cv.getContext("2d"), lw = Math.max(2, cut.w/250);
+  cv.width = cut.w; cv.height = cut.h; g.drawImage(cut.src,0,0);
+  g.lineWidth = lw;
+  for (const b of cut.boxes){ g.strokeStyle = b.on ? "#e53935" : "#999"; g.setLineDash(b.on ? [] : [lw*3,lw*2]); g.strokeRect(b.x,b.y,b.w,b.h); }
+  if (temp){ g.setLineDash([lw*2,lw]); g.strokeStyle = "#1e88e5"; g.strokeRect(temp.x,temp.y,temp.w,temp.h); }
+  const n = cut.boxes.filter(b=>b.on).length;
+  $("cutAdd").textContent = "✂ "+n+"個を切り分けて追加"; $("cutAdd").disabled = !n;
+}
+function pieceCanvas(b){
+  const {w,bg,lab,f,sw} = cut, clear = $("cutBg").checked;
+  const c = document.createElement("canvas"); c.width = b.w; c.height = b.h;
+  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(cut.src,b.x,b.y,b.w,b.h,0,0,b.w,b.h);
+  const im = g.getImageData(0,0,b.w,b.h);
+  for (let y=0;y<b.h;y++) for (let x=0;x<b.w;x++){
+    const X = b.x+x, Y = b.y+y, l = b.id ? lab[(Y/f|0)*sw+(X/f|0)] : 0;
+    if ((clear && bg[Y*w+X]) || (l && l !== b.id)) im.data[(y*b.w+x)*4+3] = 0; /* 背景と、となりの絵は消す */
+  }
+  g.putImageData(im,0,0); return toCanvas(c, 800);
+}
+function openCut(src){
+  const w = src.width, h = src.height, d = src.getContext("2d").getImageData(0,0,w,h).data;
+  cut = {src, w, h, bg:findBg(d,w,h), boxes:[], done:null};
+  $("cut").hidden = false; findParts(); drawCut();
+  return new Promise(r => cut.done = r);
+}
+function closeCut(){ const done = cut.done; cut = null; $("cut").hidden = true; done && done(); }
+$("cutGap").oninput = () => { findParts(); drawCut(); };
+$("cutClose").onclick = closeCut;
+$("cutWhole").onclick = async () => {
+  const c = pieceCanvas({x:0,y:0,w:cut.w,h:cut.h,id:0});
+  addToLib(c); closeCut(); await libChanged("1枚で入れました。絵を押すと紙に置けます");
+};
+$("cutAdd").onclick = async () => {
+  const list = cut.boxes.filter(b=>b.on);
+  for (const b of list) addToLib(pieceCanvas(b));
+  closeCut(); await libChanged(list.length+"個を追加しました。絵を押すと紙に置けます");
+};
+let cutDrag = null;
+const cutPos = e => { const r = $("cutCv").getBoundingClientRect(); return [Math.round(Math.min(cut.w,Math.max(0,(e.clientX-r.left)/r.width*cut.w))), Math.round(Math.min(cut.h,Math.max(0,(e.clientY-r.top)/r.height*cut.h)))]; };
+const cutRect = e => { const [x,y] = cutPos(e); return {x:Math.min(x,cutDrag[0]), y:Math.min(y,cutDrag[1]), w:Math.abs(x-cutDrag[0]), h:Math.abs(y-cutDrag[1])}; };
+$("cutCv").onpointerdown = e => { cutDrag = cutPos(e); $("cutCv").setPointerCapture(e.pointerId); };
+$("cutCv").onpointermove = e => { if (cutDrag) drawCut(cutRect(e)); };
+$("cutCv").onpointercancel = () => { cutDrag = null; drawCut(); };
+$("cutCv").onpointerup = e => {
+  if (!cutDrag) return;
+  const t = cutRect(e), min = cut.w/40;
+  if (t.w > min && t.h > min) cut.boxes.push({...t, id:0, on:true});
+  else { const hit = cut.boxes.filter(b=>t.x>=b.x && t.x<=b.x+b.w && t.y>=b.y && t.y<=b.y+b.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0]; if (hit) hit.on = !hit.on; }
+  cutDrag = null; drawCut();
+};
+async function addImageFile(file){
+  const url = URL.createObjectURL(file), im = new Image();
+  try { await new Promise((ok,ng)=>{ im.onload = ok; im.onerror = ng; im.src = url; }); }
+  catch { say("この画像は読み込めませんでした"); return; }
+  finally { setTimeout(()=>URL.revokeObjectURL(url),0); }
+  const src = toCanvas(im, 2400), done = openCut(src);
+  await done;
+}
+$("file").onchange = async () => { for (const f of [...$("file").files]) await addImageFile(f); $("file").value = ""; };
+
+/* スタンプを動かす */
+let drag = null;
+const mm = e => { const r = $("cv").getBoundingClientRect(), [W,H] = PAPER[S.paper]; return [(e.clientX-r.left)/r.width*W, (e.clientY-r.top)/r.height*H]; };
+$("cv").addEventListener("pointerdown", e => {
+  if (mode === "use") return;
+  const [px,py] = mm(e), [W,H] = PAPER[S.paper]; sel = null;
+  const order = S.stamps.map((s,i)=>i).filter(i=>S.stamps[i].page===page).sort((a,b)=>(S.stamps[a].behind-S.stamps[b].behind)||(a-b)).reverse();
+  for (const i of order){ const s = S.stamps[i], a = -s.rot*Math.PI/180, dx = px-s.x*W, dy = py-s.y*H;
+    if (Math.abs(dx*Math.cos(a)-dy*Math.sin(a)) <= s.w/2 && Math.abs(dx*Math.sin(a)+dy*Math.cos(a)) <= stampH(s)/2){ sel = i; drag = {dx,dy}; $("cv").setPointerCapture(e.pointerId); break; } }
+  $("cv").style.touchAction = sel === null ? "pan-y" : "none"; /* 選んでいる間は指で動かせる */
+  stampPanel(); render();
+});
+$("cv").addEventListener("pointermove", e => {
+  const s = S.stamps[sel]; if (!drag || !s) return;
+  const [px,py] = mm(e), [W,H] = PAPER[S.paper];
+  s.x = Math.min(1,Math.max(0,(px-drag.dx)/W)); s.y = Math.min(1,Math.max(0,(py-drag.dy)/H)); render();
+});
+for (const t of ["pointerup","pointercancel"]) $("cv").addEventListener(t, () => { if (drag){ drag = null; keep(); } });
+/* スタンプの上を触ったときだけ画面の動きを止める。ほかは指で縦に送れる */
+$("cv").addEventListener("touchstart", e => { if (drag) e.preventDefault(); }, {passive:false});
+
+$("save").onclick = async () => {
+  const name = $("saveName").value.trim() || S.title || "デザイン";
+  const list = (await kv("saved").catch(()=>null)) || [];
+  const i = list.findIndex(d=>d.name===name);
+  if (i >= 0 && !confirm("「"+name+"」に上書きしますか？")) return;
+  const d = {name, data:structuredClone(S)}; if (i>=0) list[i] = d; else list.push(d);
+  try { await kv("saved",list); say("保存しました"); listSaved(); } catch { say("保存できませんでした（空き容量を確かめてください）"); }
+};
+
+/* ---- 記入 ---- */
+function fieldList(){
+  const o = [["inc","収入"],["car","繰越"],["sav","貯金"]];
+  S.ids.forEach((id,i)=>o.push(["b:"+id,"予算："+(S.items[i]||"（名前なし）")]));
+  S.ids.forEach((id,i)=>o.push(["u:"+id,"使った額："+(S.items[i]||"（名前なし）")]));
+  return o;
+}
+const curKey = () => kind === "day" ? (cur.id ? "d"+cur.day+":"+cur.id : "") : cur.field;
+function useForm(){
+  const M = monthInfo(), canDay = pageList().includes("daily"), canSum = pageList().includes("summary");
+  if (!canDay) kind = "sum"; if (!canSum) kind = "day";
+  if (!S.ids.includes(cur.id)) cur.id = S.ids[0] || "";
+  cur.day = Math.min(cur.day, M.days);
+  if (!fieldList().some(f=>f[0]===cur.field)) cur.field = "inc";
+  $("mLabel").textContent = M.label;
+  seg($("kinds"), [...(canDay?[["day","支出（日ごと）"]]:[]), ...(canSum?[["sum","収入・予算"]]:[])], kind, v => { kind = v; page = pageList().indexOf(v === "day" ? "daily" : "summary"); controls(); useForm(); render(); });
+  $("dayBox").hidden = kind !== "day"; $("fieldBox").hidden = kind === "day";
+  $("day").innerHTML = Array.from({length:M.days},(_,i)=>`<option value="${i+1}">${i+1}日（${"日月火水木金土"[new Date(M.y,M.m-1,i+1).getDay()]}）</option>`).join("");
+  $("day").value = cur.day;
+  seg($("cats"), S.ids.map((id,i)=>[id,S.items[i]||"（名前なし）"]), cur.id, v => { cur.id = v; useForm(); render(); });
+  $("field").innerHTML = ""; for (const [v,label] of fieldList()){ const o = new Option(label,v); $("field").add(o); }
+  $("field").value = cur.field;
+  const k = curKey(), R = rec();
+  let v = R[k], auto = false;
+  if (k.startsWith("u:") && canDay){ const a = dailySum(R,k.slice(2)); if (a !== undefined){ v = a; auto = true; } }
+  $("now").textContent = v === undefined ? "（空）" : num(v)+"円" + (auto ? "（日ごとの表から自動）" : "");
+  for (const id of ["plusIn","setIn","clearIn"]) $(id).disabled = auto || !k;
+  $("undo").disabled = !last;
+  /* 残りの合計は予算を入れた項目だけ。予算のない支出は別に知らせる */
+  const used = id => (canDay ? dailySum(R,id) : undefined) ?? R["u:"+id] ?? 0;
+  const budget = S.ids.filter(id => typeof R["b:"+id] === "number"), other = S.ids.filter(id => !budget.includes(id)).reduce((t,id)=>t+used(id),0);
+  const left = budget.reduce((t,id)=>t+R["b:"+id]-used(id),0);
+  $("outNote").textContent = canSum && budget.length && other ? "予算を入れていない項目の支出："+num(other)+"円（これも引くと、残りは "+num(left-other)+"円）" : "";
+  showCalc();
+}
+/* 電卓。×÷を先に計算し、最後に1円未満を切り捨てる */
+function calc(str){
+  const t = str.replace(/[＋−×÷]$/,"").match(/\d+(\.\d*)?|\.\d+|[＋−×÷]/g);
+  if (!t) return 0;
+  let total = 0, sign = 1, term = null, op = "";
+  for (const x of t){
+    if (x === "＋" || x === "−"){ total += sign*(term||0); sign = x === "−" ? -1 : 1; term = null; op = ""; }
+    else if (x === "×" || x === "÷") op = x;
+    else { const n = parseFloat(x); term = term === null ? n : op === "÷" ? (n ? term/n : 0) : term*n; op = ""; }
+  }
+  total += sign*(term||0);
+  return Math.floor(total + 1e-7);
+}
+function showCalc(){ $("expr").textContent = expr; $("total").textContent = calc(expr).toLocaleString("ja-JP")+"円"; }
+function press(k){
+  const isOp = c => "＋−×÷".includes(c);
+  if (k === "C") expr = "";
+  else if (k === "⌫") expr = expr.slice(0,-1);
+  else if (isOp(k)) { if (expr) expr = isOp(expr.slice(-1)) ? expr.slice(0,-1)+k : expr+k; }
+  else if (k === "." ) { if (!/\.\d*$/.test(expr)) expr += /\d$/.test(expr) ? "." : "0."; }
+  else if (expr.length < 80) expr += k;
+  showCalc();
+}
+for (const k of ["7","8","9","⌫","4","5","6","＋","1","2","3","−","0","00",".","×","C","÷"]){
+  const b = document.createElement("button"); b.textContent = k; if ("＋−×÷⌫C".includes(k)) b.className = "op";
+  if (k === "C") b.style.gridColumn = "span 3";
+  b.onclick = () => press(k); $("keys").append(b);
+}
+document.addEventListener("keydown", e => {
+  if (mode !== "use" || !$("cut").hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return;
+  const k = /^[0-9.]$/.test(e.key) ? e.key : {"+":"＋","-":"−","*":"×","/":"÷",Backspace:"⌫",Escape:"C"}[e.key];
+  if (k){ e.preventDefault(); press(k); }
+});
+const keepRec = () => kv("records",REC).catch(()=>say("記入した金額を保存できませんでした"));
+function write(value){
+  const k = curKey(); if (!k) return;
+  const R = REC[useMonth] || (REC[useMonth] = {});
+  last = {month:useMonth, k, v:R[k]};
+  if (value === undefined) delete R[k]; else R[k] = value;
+  expr = ""; keepRec(); useForm(); render();
+}
+$("plusIn").onclick = () => { if (!expr) return say("先に金額を押してください"); write((rec()[curKey()]||0) + calc(expr)); };
+$("setIn").onclick = () => { if (!expr) return say("先に金額を押してください"); write(calc(expr)); };
+$("clearIn").onclick = () => write(undefined);
+$("undo").onclick = () => { if (!last) return; const R = REC[last.month] || (REC[last.month] = {});
+  if (last.v === undefined) delete R[last.k]; else R[last.k] = last.v; last = null; keepRec(); useForm(); render(); say("元に戻しました"); };
+$("day").onchange = () => { cur.day = +$("day").value; useForm(); render(); };
+$("field").onchange = () => { cur.field = $("field").value; useForm(); render(); };
+function moveMonth(n){ const [y,m] = useMonth.split("-").map(Number), d = new Date(y,m-1+n,1);
+  useMonth = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); last = null; useForm(); render(); }
+$("mPrev").onclick = () => moveMonth(-1); $("mNext").onclick = () => moveMonth(1);
+$("cv").addEventListener("click", e => {
+  if (mode !== "use") return;
+  const [px,py] = mm(e), h = hits.find(h=>px>=h.x && px<=h.x+h.w && py>=h.y && py<=h.y+h.h); if (!h) return;
+  kind = h.kind; if (h.kind === "day"){ cur.day = h.day; cur.id = h.id; } else cur.field = h.field;
+  useForm(); render();
+});
+function setMode(m){
+  mode = m; sel = null; expr = ""; document.body.classList.toggle("use", m === "use");
+  $("tabUse").classList.toggle("on", m === "use"); $("tabDesign").classList.toggle("on", m === "design");
+  $("viewHint").textContent = m === "use" ? "欄を押すと、そこに入力できます。" : "スタンプは指やマウスで動かせます。";
+  if (m === "use"){
+    const now = new Date(), today = now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+    if (!useMonth) useMonth = S.month || today;
+    if (useMonth === today) cur.day = now.getDate();
+    page = pageList().indexOf(kind === "day" ? "daily" : "summary"); if (page < 0) page = 0;
+  }
+  refresh();
+}
+$("tabDesign").onclick = () => setMode("design");
+$("tabUse").onclick = () => setMode("use");
+$("pdfUse").onclick = () => $("pdf").click();
+
+/* ---- 書き出し・読み込み ---- */
+async function exportData(){ return {app:"my-kakeibo", v:1, design:S, records:REC, saved:(await kv("saved").catch(()=>null))||[]}; }
+function cleanDesign(d){
+  const o = Object.assign(def(), d && typeof d === "object" ? d : {});
+  if (!PAPER[o.paper]) o.paper = "A5";
+  o.items = (Array.isArray(o.items) ? o.items : []).slice(0,12).map(String);
+  o.lib = (Array.isArray(o.lib) ? o.lib : []).filter(l => l && typeof l.id === "string" && /^u_/.test(l.id) && typeof l.src === "string" && l.src.startsWith("data:image/"));
+  o.stamps = Array.isArray(o.stamps) ? o.stamps : [];
+  return o;
+}
+async function importData(j){
+  if (!j || j.app !== "my-kakeibo") throw new Error("形式が違います");
+  S = cleanDesign(j.design);
+  for (const [m,R] of Object.entries(j.records || {})) if (/^\d{4}-\d\d$/.test(m))
+    REC[m] = Object.assign(REC[m] || {}, Object.fromEntries(Object.entries(R).filter(([,v])=>Number.isFinite(v))));
+  const list = (await kv("saved").catch(()=>null)) || [];
+  for (const d of Array.isArray(j.saved) ? j.saved : []){ const i = list.findIndex(x=>x.name===String(d.name)), item = {name:String(d.name), data:cleanDesign(d.data)}; if (i<0) list.push(item); else list[i] = item; }
+  await kv("saved",list).catch(()=>{}); keepRec(); keep();
+  for (const k in imgs) delete imgs[k];
+  sel = null; page = 0; last = null; await loadAll(); refresh(); listSaved();
+}
+$("exp").onclick = async () => {
+  const d = new Date(), name = "my家計簿_控え_"+d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+".json";
+  download(new Blob([JSON.stringify(await exportData())],{type:"application/json"}), name); say("書き出しました（ダウンロードの中）");
+};
+$("imp").onclick = () => $("impFile").click();
+$("impFile").onchange = async () => {
+  const f = $("impFile").files[0]; $("impFile").value = ""; if (!f) return;
+  if (!confirm("今のデザインは、ファイルの内容に置き換わります。同じ欄の金額と、同じ名前の保存も上書きします。読み込みますか？")) return;
+  try { await importData(JSON.parse(await f.text())); say("読み込みました"); } catch { say("読み込めませんでした。my家計簿で書き出したファイルを選んでください"); }
+};
+
+/* ---- PDF ---- */
+const DPMM = 300/25.4;
+function canvasMm(w,h){ const c = document.createElement("canvas"); c.width = Math.round(w*DPMM); c.height = Math.round(h*DPMM);
+  const g = c.getContext("2d"); g.setTransform(DPMM,0,0,DPMM,0,0); g.fillStyle = "#fff"; g.fillRect(0,0,w,h); return [c,g]; }
+function sheet(draw){
+  const [W,H] = PAPER[S.paper];
+  const two = S.twoUp && (S.paper === "A5" || S.paper === "B6");
+  const [pc,pg] = canvasMm(W,H); draw(pg);
+  if (!two) return {c:pc, w:W, h:H};
+  const [OW,OH] = S.paper === "A5" ? [297,210] : [257,182];
+  const [c,g] = canvasMm(OW,OH), x0 = (OW-2*W)/2;
+  g.drawImage(pc,x0,0,W,H); g.drawImage(pc,x0+W,0,W,H);
+  for (const x of [x0, x0+W, x0+2*W]) { line(g,x,0,x,3,.2,"#000"); line(g,x,OH-3,x,OH,.2,"#000"); }
+  return {c, w:OW, h:OH};
+}
+async function makePdf(sheets){
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = d => { const u = typeof d === "string" ? enc.encode(d) : d; parts.push(u); len += u.length; };
+  const obj = (n, body) => { offs[n] = len; put(n+" 0 obj\n"); body(); put("\nendobj\n"); };
+  put("%PDF-1.4\n");
+  const pt = v => (v*72/25.4).toFixed(2), n = sheets.length;
+  obj(1, ()=>put("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>"));
+  obj(2, ()=>put("<< /Type /Pages /Count "+n+" /Kids ["+sheets.map((_,i)=>(3+i*3)+" 0 R").join(" ")+"] >>"));
+  for (let i=0;i<n;i++){
+    const s = sheets[i], p = 3+i*3;
+    const jpg = new Uint8Array(await (await new Promise(r=>s.c.toBlob(r,"image/jpeg",.92))).arrayBuffer());
+    const cm = "q "+pt(s.w)+" 0 0 "+pt(s.h)+" 0 0 cm /I Do Q";
+    obj(p, ()=>put("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pt(s.w)+" "+pt(s.h)+"] /Resources << /XObject << /I "+(p+2)+" 0 R >> >> /Contents "+(p+1)+" 0 R >>"));
+    obj(p+1, ()=>put("<< /Length "+cm.length+" >>\nstream\n"+cm+"\nendstream"));
+    obj(p+2, ()=>{ put("<< /Type /XObject /Subtype /Image /Width "+s.c.width+" /Height "+s.c.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+jpg.length+" >>\nstream\n"); put(jpg); put("\nendstream"); });
+  }
+  const x = len, size = 3+n*3;
+  put("xref\n0 "+size+"\n0000000000 65535 f \n");
+  for (let i=1;i<size;i++) put(String(offs[i]).padStart(10,"0")+" 00000 n \n");
+  put("trailer\n<< /Size "+size+" /Root 1 0 R >>\nstartxref\n"+x+"\n%%EOF");
+  return new Blob(parts,{type:"application/pdf"});
+}
+function download(blob,name){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+}
+const safe = s => (s||"家計簿").replace(/[\\/:*?"<>|]/g,"_");
+async function buildPrint(){ await loadAll(); return makePdf(pageList().map((_,p)=>sheet(g=>drawPage(g,p)))); }
+async function buildTest(){
+  await loadAll();
+  return makePdf(pageList().map((_,p)=>sheet(g=>{
+    const [W,H] = PAPER[S.paper], b = contentBox(p), hs = holeSpec();
+    g.strokeStyle = "#000"; g.lineWidth = .2; g.strokeRect(b.x,b.y,b.w,b.h);
+    for (const [x,y] of holeCenters(p)){ g.beginPath(); g.arc(x,y,hs.d/2,0,7); g.stroke(); line(g,x-1.5,y,x+1.5,y,.15,"#000"); line(g,x,y-1.5,x,y+1.5,.15,"#000"); }
+    const x = W/2-50, y = H/2;
+    line(g,x,y,x+100,y,.3,"#000"); for (let i=0;i<=100;i+=10) line(g,x+i,y-(i%50?1.5:3),x+i,y,.3,"#000");
+    text(g,"この線が10cmなら「100%」で印刷できています",b.x+3,y+7,b.w-6,4,"center","#000");
+    text(g,"試し刷り（"+(p?"裏":"表")+"）　"+S.paper,b.x+3,y-14,b.w-6,5,"center","#000",true);
+    if (hs) text(g,"丸の位置と、パンチや穴あき用紙の穴が合うか確かめます",b.x+3,y+14,b.w-6,3.6,"center","#000");
+  })));
+}
+$("pdf").onclick = async () => {
+  if (!paid) return say("印刷用PDFは有料です（試作では「作る」の⑦のチェックで確かめられます）");
+  say("PDFを作っています…"); download(await buildPrint(), safe(S.title)+(mode === "use" ? "_"+useMonth : "")+"_"+S.paper+".pdf"); say("PDFを保存しました（ダウンロードの中）");
+};
+$("test").onclick = async () => { download(await buildTest(), "試し刷り_"+S.paper+".pdf"); say("試し刷りのPDFを保存しました"); };
+
+(async () => {
+  const c = await kv("current").catch(()=>null);
+  if (c) S = Object.assign(def(), c);
+  REC = (await kv("records").catch(()=>null)) || {};
+  await loadAll(); refresh(); listSaved();
+})();
+</script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+</body>
+</html>
