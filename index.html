@@ -23,6 +23,7 @@ button.on{background:#dcebe2;font-weight:bold}
 .item input{flex:1;min-width:0}
 .item button{padding:4px 9px}
 .hint{font-size:12px;color:#777;margin:6px 0 0}
+#scanCv{touch-action:auto;cursor:auto}
 canvas{display:block;width:100%;height:auto;background:#fff;box-shadow:0 2px 10px #0003;touch-action:pan-y}
 .stamps{display:flex;gap:6px;flex-wrap:wrap}
 .stamps button{width:52px;height:52px;padding:4px}
@@ -146,12 +147,20 @@ body.use #design,body:not(.use) #use{display:none}
   </section>
   <section>
     <h2>⑦ 印刷</h2>
+    <label><input type="checkbox" id="marks"> 読み込み用の目印を入れる（手書きした紙を、後で写真から読むため）</label>
     <div class="row"><label style="margin:0"><input type="checkbox" id="paid"> 有料の見え方にする（お試し用・お金はかかりません）</label></div>
     <label id="twoLabel"><input type="checkbox" id="twoUp"> <span id="twoText"></span></label>
     <p class="row"><button class="main" id="pdf">🖨 印刷用PDFを作る</button><button id="test">📏 試し刷りのページ（無料）</button></p>
     <p class="hint" id="printHint"></p>
   </section>
 </div>
+  <section>
+    <h2>📷 目印の読み取りテスト</h2>
+    <p><button id="scan">印刷した紙の写真で確かめる</button><input type="file" id="scanFile" accept="image/*" hidden></p>
+    <p id="scanResult" class="hint"></p>
+    <canvas id="scanCv" hidden></canvas>
+    <p class="hint">今は目印が読めるかを確かめるだけです。手書きの数字の読み込みは、まだできません。写真はこの端末の中だけで調べます。</p>
+  </section>
   <section>
     <h2>📦 ファイルで控える・別の端末へ移す</h2>
     <p class="row"><button id="exp">⬇ 書き出し</button><button id="imp">⬆ 読み込み</button><input type="file" id="impFile" accept=".json,application/json" hidden></p>
@@ -177,7 +186,7 @@ const FRAMES = [["simple","シンプル"],["double","二重線"],["round","角�
 const COLORS = ["#333333","#5b7a6a","#2f5d8c","#b5546a","#a0703c","#6d5a9c"];
 const $ = id => document.getElementById(id);
 const def = () => ({title:"家計簿", paper:"A5", pages:"both", month:"", items:["食費","日用品","交通費","娯楽","その他"], ids:["i0","i1","i2","i3","i4"],
-  frame:"round", color:"#5b7a6a", punch:"none", side:"left", holeMode:"after", twoUp:false, lib:[], stamps:[]});
+  frame:"round", color:"#5b7a6a", marks:true, punch:"none", side:"left", holeMode:"after", twoUp:false, lib:[], stamps:[]});
 let S = def(), paid = false, page = 0, sel = null;
 let mode = "design", REC = {}, useMonth = "", kind = "day", cur = {day:1, id:"", field:"inc"}, expr = "", hits = [], last = null, paperView = false;
 const imgs = {};
@@ -361,11 +370,12 @@ function holeCenters(p){
 function drawPage(g,p){
   const [W,H] = PAPER[S.paper];
   g.fillStyle = "#fff"; g.fillRect(0,0,W,H);
-  const b = contentBox(p);
+  const outer = contentBox(p), b = S.marks ? {x:outer.x, y:outer.y+MARK.band, w:outer.w, h:outer.h-MARK.band*2} : outer;
   drawStamps(g,p,true);
   (pageList()[p] === "daily" ? drawDaily : drawSummary)(g,b);
   frame(g,b);
   drawStamps(g,p,false);
+  if (S.marks) drawMarks(g,outer,p);
   if (S.holeMode === "after" && p === 0){ /* 目印は表面だけ */
     const d = holeSpec()?.d;
     for (const [x,y] of holeCenters(p)){ g.strokeStyle = "#aaa"; g.lineWidth = .15; g.beginPath(); g.arc(x,y,d/2,0,7); g.stroke();
@@ -477,7 +487,7 @@ function controls(){
   seg($("frames"), FRAMES, S.frame, v => { S.frame = v; controls(); changed(); });
   seg($("colors"), COLORS.map(c=>[c,"",c]), S.color, v => { S.color = v; controls(); changed(); });
   const two = S.paper === "A5" ? "A4の紙に2面並べる（コンビニ向け・切って使う）" : S.paper === "B6" ? "B5の紙に2面並べる（コンビニ向け・切って使う）" : "";
-  $("twoLabel").hidden = !two; $("twoText").textContent = two; $("twoUp").checked = S.twoUp;
+  $("twoLabel").hidden = !two; $("twoText").textContent = two; $("twoUp").checked = S.twoUp; $("marks").checked = S.marks;
   seg($("pageTabs"), pageList().length > 1 ? [[0,"表（日ごと）"],[1,"裏（まとめ）"]] : [], page, v => { page = v; sel = null; stampPanel(); controls(); render(); });
   $("pdf").textContent = paid ? "🖨 印刷用PDFを作る" : "🔒 印刷用PDFを作る（有料）";
   let h = "印刷するときは、必ず「100%」または「実際のサイズ」を選んでください。";
@@ -493,6 +503,7 @@ for (const [id,key] of [["sSize","w"],["sRot","rot"],["sOp","op"]]) $(id).oninpu
 $("sBehind").onchange = () => { const s = S.stamps[sel]; if (s){ s.behind = $("sBehind").checked; changed(); } };
 $("sDel").onclick = () => { S.stamps.splice(sel,1); sel = null; stampPanel(); changed(); };
 $("paid").onchange = () => { paid = $("paid").checked; controls(); render(); };
+$("marks").onchange = () => { S.marks = $("marks").checked; changed(); };
 $("twoUp").onchange = () => { S.twoUp = $("twoUp").checked; keep(); };
 $("addImg").onclick = () => $("file").click();
 function toCanvas(im, max){
@@ -790,6 +801,105 @@ $("impFile").onchange = async () => {
   const f = $("impFile").files[0]; $("impFile").value = ""; if (!f) return;
   if (!confirm("今のデザインは、ファイルの内容に置き換わります。同じ欄の金額と、同じ名前の保存も上書きします。読み込みますか？")) return;
   try { await importData(JSON.parse(await f.text())); say("読み込みました"); } catch { say("読み込めませんでした。my家計簿で書き出したファイルを選んでください"); }
+};
+
+/* ---- 読み込み用の目印 ----
+   四隅の黒い四角と、下の四角のあいだの白黒の列。列には紙の大きさ・表の種類・項目の数・月などを入れる。
+   位置は四隅の目印からの割合なので、写真からでも紙の大きさを知らなくても読める。
+   ※ 売った紙も読めるように、この決まりは変えない（変えるときは版の番号を上げて、古い版も読めるようにする） */
+const MARK = {size:4.5, band:5.5, magic:11, from:.1, to:.9};
+const MARK_FIELDS = [["magic",4],["ver",3],["paper",2],["summary",1],["items",4],["hasMonth",1],["year",7],["month",4],["punch",2],["top",1],["tape",1]];
+const MARK_PAPER = ["A5","B6","B5","A4"], MARK_PUNCH = ["none","p2","ll","s6"];
+const MARK_N = MARK_FIELDS.reduce((t,f)=>t+f[1],0) + 16;
+function crc16(bits){ let c = 0xFFFF; for (const b of bits){ const x = ((c>>15)&1) ^ b; c = (c<<1) & 0xFFFF; if (x) c ^= 0x1021; } return c; }
+function markEncode(o){
+  const bits = []; for (const [k,n] of MARK_FIELDS) for (let i=n-1;i>=0;i--) bits.push((o[k]>>i)&1);
+  const c = crc16(bits); for (let i=15;i>=0;i--) bits.push((c>>i)&1); return bits;
+}
+function markDecode(bits){
+  const n = MARK_N-16; let c = 0; for (let i=n;i<MARK_N;i++) c = c*2 + bits[i];
+  if (crc16(bits.slice(0,n)) !== c) return null;
+  const o = {}; let p = 0; for (const [k,len] of MARK_FIELDS){ let v = 0; for (let i=0;i<len;i++) v = v*2 + bits[p++]; o[k] = v; }
+  return o.magic === MARK.magic && o.ver === 1 ? o : null;
+}
+function drawMarks(g,b,p){
+  const M = monthInfo(), s = MARK.size, x1 = b.x+s/2, x2 = b.x+b.w-s/2, y1 = b.y+s/2, y2 = b.y+b.h-s/2;
+  g.fillStyle = "#fff";
+  g.fillRect(b.x-.8,b.y-.8,b.w+1.6,s+1.6); g.fillRect(b.x-.8,b.y+b.h-s-.8,b.w+1.6,s+1.6); /* まわりは白にして読みやすく */
+  g.fillStyle = "#000";
+  for (const [x,y] of [[x1,y1],[x2,y1],[x1,y2],[x2,y2]]) g.fillRect(x-s/2,y-s/2,s,s);
+  const bits = markEncode({magic:MARK.magic, ver:1, paper:MARK_PAPER.indexOf(S.paper), summary:pageList()[p]==="summary"?1:0,
+    items:itemNames().length, hasMonth:M.m?1:0, year:M.m?M.y-2000:0, month:M.m, punch:MARK_PUNCH.indexOf(S.punch), top:S.side==="top"?1:0, tape:S.frame==="tape"?1:0});
+  const step = (x2-x1)*(MARK.to-MARK.from)/(MARK_N-1);
+  bits.forEach((v,i)=>{ if (v) g.fillRect(x1+(x2-x1)*MARK.from+i*step-step/2, y2-1.3, step, 2.6); });
+}
+
+/* 単位の正方形 → 写真の四角形（左上・右上・右下・左下）への対応を解く */
+function homography(q){
+  const A = [];
+  [[0,0],[1,0],[1,1],[0,1]].forEach(([u,v],i)=>{ const [x,y] = q[i];
+    A.push([u,v,1,0,0,0,-u*x,-v*x,x]); A.push([0,0,0,u,v,1,-u*y,-v*y,y]); });
+  for (let c=0;c<8;c++){
+    let r = c; for (let i=c+1;i<8;i++) if (Math.abs(A[i][c]) > Math.abs(A[r][c])) r = i;
+    [A[c],A[r]] = [A[r],A[c]]; if (Math.abs(A[c][c]) < 1e-9) return null;
+    for (let i=0;i<8;i++) if (i!==c){ const f = A[i][c]/A[c][c]; for (let j=c;j<9;j++) A[i][j] -= f*A[c][j]; }
+  }
+  const h = A.map((r,i)=>r[8]/r[i]);
+  return (u,v) => { const d = h[6]*u+h[7]*v+1; return [(h[0]*u+h[1]*v+h[2])/d, (h[3]*u+h[4]*v+h[5])/d]; };
+}
+/* 写真（canvas）から目印を探す。見つかれば {info, quad} */
+function readMarks(canvas){
+  const w = canvas.width, h = canvas.height, d = canvas.getContext("2d",{willReadFrequently:true}).getImageData(0,0,w,h).data;
+  const gray = new Uint8Array(w*h), sum = new Float64Array((w+1)*(h+1));
+  for (let y=0;y<h;y++){ let row = 0; for (let x=0;x<w;x++){ const i = y*w+x, v = (d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10|0; gray[i] = v; row += v; sum[(y+1)*(w+1)+x+1] = sum[y*(w+1)+x+1]+row; } }
+  const R = Math.max(8, Math.max(w,h)/40|0), dark = new Uint8Array(w*h);
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+    const a = Math.max(0,x-R), b = Math.max(0,y-R), c = Math.min(w,x+R+1), e = Math.min(h,y+R+1);
+    const mean = (sum[e*(w+1)+c]-sum[b*(w+1)+c]-sum[e*(w+1)+a]+sum[b*(w+1)+a])/((c-a)*(e-b));
+    dark[y*w+x] = gray[y*w+x] < mean*.72 ? 1 : 0;
+  }
+  const seen = new Uint8Array(w*h), stack = new Int32Array(w*h), found = [], big = Math.max(w,h);
+  for (let s=0;s<w*h;s++){
+    if (!dark[s] || seen[s]) continue;
+    let n = 0, count = 0, sx = 0, sy = 0, x1 = w, x2 = 0, y1 = h, y2 = 0; stack[n++] = s; seen[s] = 1;
+    while (n){ const i = stack[--n], x = i%w, y = i/w|0; count++; sx += x; sy += y; if (x<x1) x1=x; if (x>x2) x2=x; if (y<y1) y1=y; if (y>y2) y2=y;
+      for (const j of [x>0?i-1:-1, x<w-1?i+1:-1, i-w, i+w]) if (j>=0 && j<w*h && dark[j] && !seen[j]){ seen[j] = 1; stack[n++] = j; } }
+    const bw = x2-x1+1, bh = y2-y1+1;
+    if (bw > big*.006 && bw < big*.09 && bh > big*.006 && bh < big*.09 && bw/bh > .55 && bw/bh < 1.8 && count/(bw*bh) > .55)
+      found.push({x:sx/count, y:sy/count, a:count});
+  }
+  /* 写真の四隅に近い順に候補を絞って、符号が合う組み合わせを探す */
+  const near = ([cx,cy]) => found.slice().sort((p,q)=>Math.hypot(p.x-cx,p.y-cy)-Math.hypot(q.x-cx,q.y-cy)).slice(0,7);
+  const [TL,TR,BR,BL] = [[0,0],[w,0],[w,h],[0,h]].map(near);
+  const similar = l => Math.max(...l.map(p=>p.a)) < Math.min(...l.map(p=>p.a))*3;
+  const at = (x,y) => gray[Math.min(h-1,Math.max(0,Math.round(y)))*w + Math.min(w-1,Math.max(0,Math.round(x)))];
+  for (const a of TL) for (const b of TR) for (const c of BR) for (const e of BL){
+    const list = [a,b,c,e]; if (new Set(list).size < 4 || !similar(list)) continue;
+    for (let r=0;r<4;r++){ /* 紙が横向き・逆さでも読む */
+      const q = [0,1,2,3].map(i=>[list[(i+r)%4].x, list[(i+r)%4].y]), H = homography(q); if (!H) continue;
+      const vals = Array.from({length:MARK_N},(_,i)=>{ const [x,y] = H(MARK.from+(MARK.to-MARK.from)*i/(MARK_N-1), 1); return at(x,y); });
+      const lo = Math.min(...vals), hi = Math.max(...vals); if (hi-lo < 50) continue;
+      const info = markDecode(vals.map(v=>v < (lo+hi)/2 ? 1 : 0));
+      if (info) return {info, quad:q};
+    }
+  }
+  return null;
+}
+const markText = o => MARK_PAPER[o.paper]+"・"+(o.summary?"裏（月のまとめ）":"表（日ごと）")+"・項目"+o.items+"個・"+(o.hasMonth ? (2000+o.year)+"年"+o.month+"月" : "月は書き込み式");
+$("scan").onclick = () => $("scanFile").click();
+$("scanFile").onchange = async () => {
+  const f = $("scanFile").files[0]; $("scanFile").value = ""; if (!f) return;
+  $("scanResult").textContent = "読んでいます…";
+  const url = URL.createObjectURL(f), im = new Image();
+  try { await new Promise((ok,ng)=>{ im.onload = ok; im.onerror = ng; im.src = url; }); }
+  catch { $("scanResult").textContent = "この画像は開けませんでした"; return; }
+  finally { setTimeout(()=>URL.revokeObjectURL(url),0); }
+  const c = toCanvas(im, 1600), found = readMarks(c), cv = $("scanCv");
+  cv.width = c.width; cv.height = c.height; cv.hidden = false;
+  const g = cv.getContext("2d"); g.drawImage(c,0,0);
+  if (!found){ $("scanResult").textContent = "目印が読めませんでした。紙の四隅の黒い四角が全部入るように、明るい所で真上から撮ってください。"; return; }
+  g.strokeStyle = "#1e88e5"; g.lineWidth = Math.max(3,c.width/200); g.beginPath(); found.quad.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y)); g.closePath(); g.stroke();
+  $("scanResult").textContent = "✅ 読めました："+markText(found.info);
 };
 
 /* ---- PDF ---- */
