@@ -56,7 +56,7 @@ body.use #design,body:not(.use) #use{display:none}
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 </head>
 <body>
-<header><span>🖌 my家計簿（試作）</span><button id="tabDesign" class="on">🎨 作る</button><button id="tabUse">✏ 記入する</button></header>
+<header><span>🖌 my家計簿（試作）</span><button id="tabDesign" class="on">🏠 メイン画面</button><button id="tabUse">✏ 記入画面</button></header>
 <main>
 <div id="view">
   <div class="row" id="pageTabs" style="margin-bottom:6px"></div>
@@ -722,8 +722,10 @@ function setMode(m){
   }
   refresh();
 }
-$("tabDesign").onclick = () => setMode("design");
-$("tabUse").onclick = () => setMode("use");
+/* スマホの「戻る」でも、記入画面からメイン画面へ戻れるようにする */
+$("tabDesign").onclick = () => { if (mode !== "use") return; if (history.state === "use") history.back(); else setMode("design"); };
+$("tabUse").onclick = () => { if (mode === "use") return; history.pushState("use",""); setMode("use"); };
+addEventListener("popstate", e => { const m = e.state === "use" ? "use" : "design"; if (m !== mode){ setMode(m); scrollTo(0,0); } });
 $("seePaper").onclick = () => $("view").scrollIntoView({behavior:"smooth"});
 $("pdfUse").onclick = () => $("pdf").click();
 
@@ -817,7 +819,7 @@ async function buildTest(){
   })));
 }
 $("pdf").onclick = async () => {
-  if (!paid) return say("印刷用PDFは有料です（試作では「作る」の⑦のチェックで確かめられます）");
+  if (!paid) return say("印刷用PDFは有料です（試作では「メイン画面」の⑦のチェックで確かめられます）");
   say("PDFを作っています…"); download(await buildPrint(), safe(S.title)+(mode === "use" ? "_"+useMonth : "")+"_"+S.paper+".pdf"); say("PDFを保存しました（ダウンロードの中）");
 };
 $("test").onclick = async () => { download(await buildTest(), "試し刷り_"+S.paper+".pdf"); say("試し刷りのPDFを保存しました"); };
