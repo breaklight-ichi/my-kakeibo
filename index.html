@@ -35,7 +35,8 @@ canvas{display:block;width:100%;height:auto;background:#fff;box-shadow:0 2px 10p
 #cutCv{background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/20px 20px;touch-action:none;cursor:crosshair;max-height:62vh;width:auto;max-width:100%;margin:0 auto}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 header span{margin-right:auto}
-header button{padding:5px 12px;border-color:#fff}
+header button{padding:5px 8px;border-color:#fff;font-size:13px;white-space:nowrap}
+header span{white-space:nowrap}
 body.use #design,body:not(.use) #use{display:none}
 /* スマホの記入画面：入力 → 紙 → 印刷や控え、の順に並べる */
 @media(max-width:799px){
@@ -44,10 +45,20 @@ body.use #design,body:not(.use) #use{display:none}
   body.use #use>section:first-child{order:1}
   body.use #view{order:2}
 }
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+#cal span{text-align:center;font-size:12px;color:#777}
+#cal button{padding:0;height:36px;border-color:#d5ded9;font-size:15px;color:#333;touch-action:manipulation;position:relative}
+#cal .sun{color:#c0392b}
+#cal .sat{color:#2563a8}
+#cal button.sun{color:#c0392b}
+#cal button.sat{color:#2563a8}
+#cal .has::after{content:"";position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:3px;background:#e0892b}
+#cal button.today{border:2px solid #e0892b}
+#cal button.on{background:#5b7a6a;color:#fff;font-weight:bold}
 #expr{font-size:14px;color:#777;min-height:20px;text-align:right;word-break:break-all}
-#total{font-size:30px;font-weight:bold;text-align:right;border-bottom:2px solid #5b7a6a;margin-bottom:6px}
+#total{font-size:26px;font-weight:bold;text-align:right;border-bottom:2px solid #5b7a6a;margin-bottom:6px}
 #keys{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
-#keys button{font-size:20px;padding:10px 0;touch-action:manipulation}
+#keys button{font-size:20px;padding:7px 0;touch-action:manipulation}
 #keys button.op{background:#eef4f0}
 #msg{z-index:20;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#333;color:#fff;padding:9px 14px;border-radius:8px;font-size:13px;display:none;max-width:92%}
 </style>
@@ -56,7 +67,7 @@ body.use #design,body:not(.use) #use{display:none}
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 </head>
 <body>
-<header><span>🖌 my家計簿（試作）</span><button id="tabDesign" class="on">🏠 メイン画面</button><button id="tabUse">✏ 記入画面</button></header>
+<header><span>🖌 my家計簿</span><button id="tabDesign" class="on">🏠 メイン画面</button><button id="tabUse">✏ 記入画面</button></header>
 <main>
 <div id="view">
   <div class="row" id="pageTabs" style="margin-bottom:6px"></div>
@@ -68,7 +79,7 @@ body.use #design,body:not(.use) #use{display:none}
   <section>
     <div class="row" style="justify-content:space-between"><button id="mPrev">◀ 前の月</button><b id="mLabel"></b><button id="mNext">次の月 ▶</button></div>
     <div class="row" id="kinds" style="margin-top:8px"></div>
-    <div id="dayBox"><label>日にち</label><select id="day"></select><label>項目</label><div class="row" id="cats"></div></div>
+    <div id="dayBox"><label>日にち</label><div id="cal"></div><label>項目</label><div class="row" id="cats"></div></div>
     <div id="fieldBox"><label>入れる欄</label><select id="field"></select></div>
     <p style="margin:8px 0 2px">今の欄の金額：<b id="now"></b></p>
     <p class="hint" id="outNote"></p>
@@ -635,8 +646,7 @@ function useForm(){
   $("mLabel").textContent = M.label;
   seg($("kinds"), [...(canDay?[["day","支出（日ごと）"]]:[]), ...(canSum?[["sum","収入・予算"]]:[])], kind, v => { kind = v; page = pageList().indexOf(v === "day" ? "daily" : "summary"); controls(); useForm(); render(); });
   $("dayBox").hidden = kind !== "day"; $("fieldBox").hidden = kind === "day";
-  $("day").innerHTML = Array.from({length:M.days},(_,i)=>`<option value="${i+1}">${i+1}日（${"日月火水木金土"[new Date(M.y,M.m-1,i+1).getDay()]}）</option>`).join("");
-  $("day").value = cur.day;
+  calendar(M);
   seg($("cats"), S.ids.map((id,i)=>[id,S.items[i]||"（名前なし）"]), cur.id, v => { cur.id = v; useForm(); render(); });
   $("field").innerHTML = ""; for (const [v,label] of fieldList()){ const o = new Option(label,v); $("field").add(o); }
   $("field").value = cur.field;
@@ -652,6 +662,22 @@ function useForm(){
   const left = budget.reduce((t,id)=>t+R["b:"+id]-used(id),0);
   $("outNote").textContent = canSum && budget.length && other ? "予算を入れていない項目の支出："+num(other)+"円（これも引くと、残りは "+num(left-other)+"円）" : "";
   showCalc();
+}
+/* 日にちはカレンダーを1回押して選ぶ。点は記入のある日、橙の枠は今日 */
+function calendar(M){
+  const box = $("cal"), R = rec(), now = new Date(); box.innerHTML = "";
+  for (const w of "日月火水木金土"){ const h = document.createElement("span"); h.textContent = w; h.className = w==="日"?"sun":w==="土"?"sat":""; box.append(h); }
+  for (let i=new Date(M.y,M.m-1,1).getDay(); i>0; i--) box.append(document.createElement("span"));
+  for (let d=1; d<=M.days; d++){
+    const b = document.createElement("button"), wd = new Date(M.y,M.m-1,d).getDay(); b.textContent = d;
+    if (wd === 0) b.classList.add("sun"); if (wd === 6) b.classList.add("sat");
+    if (S.ids.some(id => dayVal(R,d,id) !== undefined)) b.classList.add("has");
+    if (now.getFullYear()===M.y && now.getMonth()+1===M.m && now.getDate()===d) b.classList.add("today");
+    if (d === cur.day) b.classList.add("on");
+    b.setAttribute("aria-label", M.m+"月"+d+"日"); b.setAttribute("aria-pressed", d === cur.day);
+    b.onclick = () => { cur.day = d; useForm(); render(); };
+    box.append(b);
+  }
 }
 /* 電卓。×÷を先に計算し、最後に1円未満を切り捨てる */
 function calc(str){
@@ -699,7 +725,6 @@ $("setIn").onclick = () => { if (!expr) return say("先に金額を押してく�
 $("clearIn").onclick = () => write(undefined);
 $("undo").onclick = () => { if (!last) return; const R = REC[last.month] || (REC[last.month] = {});
   if (last.v === undefined) delete R[last.k]; else R[last.k] = last.v; last = null; keepRec(); useForm(); render(); say("元に戻しました"); };
-$("day").onchange = () => { cur.day = +$("day").value; useForm(); render(); };
 $("field").onchange = () => { cur.field = $("field").value; useForm(); render(); };
 function moveMonth(n){ const [y,m] = useMonth.split("-").map(Number), d = new Date(y,m-1+n,1);
   useMonth = d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); last = null; useForm(); render(); }
