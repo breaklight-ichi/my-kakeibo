@@ -37,7 +37,13 @@ header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 header span{margin-right:auto}
 header button{padding:5px 12px;border-color:#fff}
 body.use #design,body:not(.use) #use{display:none}
-@media(max-width:799px){body.use main>div:last-child{order:-1}}
+/* スマホの記入画面：入力 → 紙 → 印刷や控え、の順に並べる */
+@media(max-width:799px){
+  body.use main>div:last-child,body.use #use{display:contents}
+  body.use main section{order:3;margin-bottom:0}
+  body.use #use>section:first-child{order:1}
+  body.use #view{order:2}
+}
 #expr{font-size:14px;color:#777;min-height:20px;text-align:right;word-break:break-all}
 #total{font-size:30px;font-weight:bold;text-align:right;border-bottom:2px solid #5b7a6a;margin-bottom:6px}
 #keys{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
@@ -69,8 +75,8 @@ body.use #design,body:not(.use) #use{display:none}
     <div id="expr"></div><div id="total"></div>
     <div id="keys"></div>
     <p class="row"><button class="main" id="plusIn">＋ 今の額に足す</button><button id="setIn">この額にする</button></p>
-    <p class="row"><button id="clearIn">欄を空にする</button><button id="undo">↩ 元に戻す</button></p>
-    <p class="hint">レシートの金額は「320＋158＋1200」のように足して、合計を欄に入れられます。下の紙の欄を押しても選べます。</p>
+    <p class="row"><button id="clearIn">欄を空にする</button><button id="undo">↩ 元に戻す</button><button id="seePaper">📄 紙を見る</button></p>
+    <p class="hint">レシートの金額は「320＋158＋1200」のように足して、合計を欄に入れられます。すぐ下の紙の欄を押しても選べます。</p>
   </section>
   <section>
     <h2>🖨 印刷して残す</h2>
@@ -718,6 +724,7 @@ function setMode(m){
 }
 $("tabDesign").onclick = () => setMode("design");
 $("tabUse").onclick = () => setMode("use");
+$("seePaper").onclick = () => $("view").scrollIntoView({behavior:"smooth"});
 $("pdfUse").onclick = () => $("pdf").click();
 
 /* ---- 書き出し・読み込み ---- */
